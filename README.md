@@ -19,8 +19,11 @@ Requires Paymenter 1.x and PHP's `bcmath` extension.
 
 If the gateway doesn't show up in the list, run `php artisan optimize:clear`.
 
-Nothing your customers see names StegoPay: they pick "Cryptocurrency" with a generic payment icon, and the checkout
-page they are sent to is StegoPay's hosted checkout.
+Customers pick "Cryptocurrency" (with a generic payment icon) and press Pay. The payment window then shows the amount,
+a **Continue to payment** button and, under it, a small, muted "Powered by StegoPay" line that links to stegopay.com.
+The button takes them to StegoPay's hosted checkout. Paymenter's list of payment methods has no room for that line, so
+this one extra click is where it lives. It is on by default; tick **Hide "Powered by StegoPay"** and the step is
+skipped: customers go straight to the checkout, with nothing that names StegoPay before it.
 
 ## Settings
 | Setting | |
@@ -29,6 +32,7 @@ page they are sent to is StegoPay's hosted checkout.
 | Live / test API key | `stego_live_…` / `stego_test_…` from the StegoPay dashboard. Stored encrypted. |
 | Live / test webhook signing secret | From the webhook you set up in step 4. |
 | Accept late payments | On (default): pay the invoice when the full amount arrives after the 30-minute price quote ran out. Off: such payments are only logged for you to check. |
+| Hide "Powered by StegoPay" | Off (default): the amount, a "Continue to payment" button and the small "Powered by StegoPay" line under it, before the checkout. On: straight to the checkout. Gateways set up before version 0.2.0 show the line until you tick this. |
 
 ## Currencies
 Payments are priced in US dollars. Paymenter keeps no exchange rates, so an invoice in another currency is converted
@@ -39,7 +43,7 @@ currency: a EUR 46.00 invoice is recorded as EUR 46.00.
 ## What happens when
 | Case | Result |
 |---|---|
-| Customer picks Cryptocurrency and pays | A checkout for what remains on the invoice is created (USD 0.50 minimum) and they are sent to it. Paying again reuses the same checkout while it is open and the amount is unchanged. |
+| Customer picks Cryptocurrency and pays | A checkout for what remains on the invoice is created (USD 0.50 minimum) and they are sent to it (after **Continue to payment**, unless the "Powered by" line is hidden). Paying again reuses the same checkout while it is open and the amount is unchanged. |
 | Paid in full | A succeeded transaction is added to the invoice; its transaction id is the StegoPay payment id, and Paymenter marks the invoice paid. This happens once, however often the webhook repeats. |
 | Part of the invoice was paid another way meanwhile (credit, another gateway) | Only what is still owed goes on the invoice; the rest goes to the client's credit |
 | Paid after the price quote ran out | Paid (setting **Accept late payments**); off: logged for you to check |
@@ -55,6 +59,9 @@ client credit).
 
 Saved payment methods (automatic charges) aren't supported: crypto can't be pulled from a wallet. Recurring invoices
 are paid one by one like any other invoice.
+
+## Changelog
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Tests
 ```

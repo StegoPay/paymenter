@@ -406,3 +406,14 @@ $t('client: bad payment ids never reach the API; errors carry no key', function 
     try { (new Client('https://api.example', 'stego_bad', $api))->getPayment('pay_1'); throw new Exception('401 accepted'); }
     catch (ApiError $e) { eq($e->status, 401); ok(strpos($e->getMessage(), 'stego_bad') === false); }
 });
+
+$t('powered-by line: on by default (also for installs from before the setting), off when switched off', function () {
+    $on = Logic::poweredBy(Logic::settings(['live_api_key' => 'stego_live_x']));
+    eq((bool) preg_match('#^<p class="crypto-powered-by" style="[^"<>]*">Powered by <a href="https://stegopay\.com" target="_blank" rel="noopener" style="[^"<>]*">StegoPay</a></p>$#', $on), true, $on);
+    foreach (['yes', 'on', '1', true] as $v) {
+        eq(Logic::poweredBy(Logic::settings(['powered_by' => $v] + ['live_api_key' => 'stego_live_x'])), $on, var_export($v, true));
+    }
+    foreach (['no', 'off', '0', '', false] as $v) {
+        eq(Logic::poweredBy(Logic::settings(['powered_by' => $v] + ['live_api_key' => 'stego_live_x'])), '', var_export($v, true));
+    }
+});

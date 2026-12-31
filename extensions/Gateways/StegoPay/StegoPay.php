@@ -24,6 +24,7 @@ use App\Classes\Extension\Gateway;
 use App\Exceptions\DisplayException;
 use App\Models\Invoice;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\View;
 use StegoPay\Paymenter\Client;
 use StegoPay\Paymenter\LaravelBilling;
 use StegoPay\Paymenter\LaravelSql;
@@ -34,7 +35,7 @@ use StegoPay\Paymenter\Store;
 #[ExtensionMeta(
     name: 'StegoPay',
     description: 'Crypto payments through StegoPay. Customers pay on a hosted checkout; the money goes straight to your own wallets.',
-    version: '0.1.0',
+    version: '0.2.0',
     author: 'StegoPay',
     url: 'https://stegopay.com',
 )]
@@ -55,6 +56,7 @@ class StegoPay extends Gateway
     public function boot()
     {
         require __DIR__ . '/routes.php';
+        View::addNamespace('gateways.stegopay', __DIR__ . '/resources/views');
     }
 
     public function getConfig($values = [])
@@ -74,6 +76,9 @@ class StegoPay extends Gateway
             ['name' => 'test_webhook_secret', 'label' => 'Test webhook signing secret', 'type' => 'password', 'encrypted' => true, 'required' => false],
             ['name' => 'accept_late', 'label' => 'Accept late payments', 'type' => 'checkbox', 'database_type' => 'boolean', 'default' => true,
              'description' => 'Mark the invoice paid when the full amount arrives after the 30-minute price quote ran out. Off: such payments are only logged.'],
+            // A "hide" box, not a "show" one: Paymenter's edit form shows a setting a gateway never saved as unticked.
+            ['name' => 'hide_powered_by', 'label' => 'Hide "Powered by StegoPay"', 'type' => 'checkbox', 'database_type' => 'boolean', 'default' => false,
+             'description' => 'Unticked (default): customers see the amount, a "Continue to payment" button and a small "Powered by StegoPay" line under it before they go to the checkout. Ticked: no extra step, customers go straight to the checkout.'],
         ];
     }
 
@@ -87,24 +92,32 @@ class StegoPay extends Gateway
         if ($o['accept_late'] === null) {
             unset($o['accept_late']);   // never saved (a gateway made before this setting existed): the default, on
         }
+        $o['powered_by'] = $this->config('hide_powered_by') ? 'no' : 'yes';   // never saved: shown
         return $o;
     }
 
     /**
-     * Start (or reuse) the checkout and send the customer there. Nothing here names the payment company.
+     * Start (or reuse) the checkout. With the "Powered by" line on (the default), the payment window shows the amount,
+     * a "Continue to payment" button to the checkout and the line under it; switched off, the customer is sent
+     * straight to the checkout. Apart from that line, nothing here names the payment company.
      *
      * @param  float  $total  Paymenter's remaining amount; the store reads it again from the invoice.
+     * @return string|\Illuminate\Contracts\View\View  a URL Paymenter redirects to, or the view it shows
      */
     public function pay(Invoice $invoice, $total)
     {
         $s = Logic::settings($this->options());
         $back = route('invoices.show', $invoice);
         try {
-            return Logic::startPayment((int) $invoice->id, ['success' => $back . '?checkPayment=true', 'cancel' => $back],
+            $url = Logic::startPayment((int) $invoice->id, ['success' => $back . '?checkPayment=true', 'cancel' => $back],
                                        $s, $this->client($s), $this->store(), ($this->clock)());
         } catch (\RuntimeException $e) {
             throw new DisplayException($e->getMessage());
         }
+        if (!$s['powered_by']) {
+            return $url;
+        }
+        return view('gateways.stegopay::pay', ['invoice' => $invoice, 'url' => $url, 'poweredBy' => Logic::poweredBy($s)]);
     }
 
     /** Signed webhooks from StegoPay (live and test share this URL). */

@@ -91,7 +91,7 @@ $t('pm config: keys are encrypted password fields; setup note gives the webhook 
 });
 
 $t('pm pay: EUR 46.00 invoice -> USD 50.00 at the ECB rate, back to the invoice, returns the checkout URL', function () {
-    [$g, $billing, $sql, $api] = pm_world();
+    [$g, $billing, $sql, $api] = pm_world(['hide_powered_by' => true]);
     $url = $g->pay(new Invoice(42), 46.0);
     eq($url, 'https://pay.example/checkout/pay_000001');
     $body = $api->calls[0][2];
@@ -105,6 +105,62 @@ $t('pm pay: EUR 46.00 invoice -> USD 50.00 at the ECB rate, back to the invoice,
     $g->pay(new Invoice(43), 10.0);
     eq(count($billing->http), 1);   // USD needs no rate
     eq(end($api->calls)[2]['amount_usd'], '10.00');
+});
+
+$t('pm config: "Hide Powered by StegoPay" is a checkbox, off by default (an unsaved one reads the same), says what it does', function () {
+    // Paymenter's edit form shows a setting a gateway never saved as unticked, so the box must mean "hide":
+    // a gateway from before this setting shows the line and an unticked box, and saving it keeps the line.
+    $by = array_column((new StegoPay())->getConfig(), null, 'name');
+    eq(isset($by['powered_by']), false);
+    eq([$by['hide_powered_by']['type'], $by['hide_powered_by']['database_type'], $by['hide_powered_by']['default']], ['checkbox', 'boolean', false]);
+    ok(stripos($by['hide_powered_by']['label'], 'Powered by StegoPay') !== false);
+    ok(stripos($by['hide_powered_by']['description'], 'Continue to payment') !== false, 'explains the extra step');
+});
+
+$t('pm pay, line on (default, also never saved): a "Continue to payment" step with the line, button to the same checkout', function () {
+    foreach ([[], ['hide_powered_by' => null], ['hide_powered_by' => false], ['hide_powered_by' => '0']] as $over) {
+        [$g, $billing, $sql, $api] = pm_world($over);
+        $v = $g->pay(new Invoice(42), 46.0);
+        ok($v instanceof FakeView, 'a view, not a redirect: ' . var_export($over, true));
+        eq($v->name, 'gateways.stegopay::pay');
+        eq($v->data['url'], 'https://pay.example/checkout/pay_000001');
+        eq($v->data['invoice']->id, 42);
+        eq($v->data['poweredBy'], Logic::poweredBy(['powered_by' => true]));
+        eq(count($api->calls), 1);   // the checkout is started exactly as before
+        eq($api->calls[0][2]['amount_usd'], '50.00');
+        eq($api->calls[0][2]['success_url'], 'https://panel.example/invoices/42?checkPayment=true');
+    }
+    // the button's link is the URL the gateway redirected to before (line off), and paying again reuses it
+    [$g, , , $api] = pm_world();
+    [$off, , , $apiOff] = pm_world(['hide_powered_by' => true]);
+    eq($g->pay(new Invoice(42), 46.0)->data['url'], $off->pay(new Invoice(42), 46.0));
+    eq($api->calls, $apiOff->calls);
+    eq($g->pay(new Invoice(42), 46.0)->data['url'], 'https://pay.example/checkout/pay_000001');
+});
+
+$t('pm pay, line off: no extra step, straight to the checkout as before', function () {
+    foreach ([true, '1'] as $hide) {   // Paymenter hands boolean settings back as bools
+        [$g, $billing, $sql, $api] = pm_world(['hide_powered_by' => $hide]);
+        eq($g->pay(new Invoice(42), 46.0), 'https://pay.example/checkout/pay_000001');
+    }
+});
+
+$t('pm pay, line on: a payment that cannot start still shows the customer the message, no step', function () {
+    [$g, $billing] = pm_world();
+    $billing->ratesDown = true;
+    ok(strpos(displayMsg(function () use ($g) { $g->pay(new Invoice(42), 46.0); }), 'not available') !== false);
+});
+
+$t('pm view: amount, a "Continue to payment" link to the checkout, the line under it; StegoPay only in the line', function () {
+    $file = __DIR__ . '/../extensions/Gateways/StegoPay/resources/views/pay.blade.php';
+    ok(is_file($file), 'view exists');
+    $b = file_get_contents($file);
+    ok(strpos($b, '$invoice->formattedRemaining') !== false, 'shows the amount');
+    ok((bool) preg_match('#<a href="\{\{ \$url \}\}"[^>]*>\s*Continue to payment\s*</a>#', $b), 'button links to the escaped checkout URL');
+    ok(strpos($b, '{!! $poweredBy !!}') > strpos($b, 'Continue to payment'), 'line under the button');
+    eq(stripos($b, 'stegopay'), false, 'the brand comes only from the switchable line');
+    $src = file_get_contents(__DIR__ . '/../extensions/Gateways/StegoPay/StegoPay.php');
+    ok(strpos($src, "View::addNamespace('gateways.stegopay', __DIR__ . '/resources/views')") !== false, 'boot registers the views');
 });
 
 $t('pm pay: partly paid invoice -> only the remaining amount is asked', function () {

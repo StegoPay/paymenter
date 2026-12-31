@@ -72,6 +72,16 @@ namespace {
 
     function response($body, $status) { return new FakeResponse($body, $status); }
 
+    /** What view() returns in Laravel, reduced to the view's name and data. */
+    final class FakeView
+    {
+        public $name;
+        public $data;
+        public function __construct($name, $data) { $this->name = $name; $this->data = $data; }
+    }
+
+    function view($name, $data = []) { return new FakeView($name, $data); }
+
     final class FakeSql implements StegoPay\Paymenter\Sql
     {
         public $pdo;
